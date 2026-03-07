@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build daily rollups and model-ready features for the VIC energy project."""
+"""Build daily rollups and model-ready features for the VIC Energy Demand Case Study."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Focused Streamlit app for the VIC next-day demand data-volume case study."""
+"""Streamlit app for the VIC Energy Demand Case Study."""
 
 from __future__ import annotations
 
@@ -625,9 +625,9 @@ def render_prediction_explorer(predictions_by_track: dict[str, pd.DataFrame]) ->
 
 
 def main() -> None:
-    st.set_page_config(page_title="VIC Demand Study", layout="wide")
+    st.set_page_config(page_title="VIC Energy Demand Case Study", layout="wide")
     st.markdown(
-        "<h1 style='font-size: 3.4rem; margin-bottom: 0.2rem;'>VIC Next-Day Demand Case Study</h1>",
+        "<h1 style='font-size: 3.4rem; margin-bottom: 0.2rem;'>VIC Energy Demand Case Study</h1>",
         unsafe_allow_html=True,
     )
     st.caption("Case study: daily demand prediction in VIC focused on data volume vs data recency.")

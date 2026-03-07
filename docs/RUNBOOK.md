@@ -1,4 +1,4 @@
-# VIC Energy Project Runbook
+# VIC Energy Demand Case Study Runbook
 
 Current scope: **Kaggle-only**. AEMO steps are retained for reference but parked.
 
