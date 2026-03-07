@@ -32,12 +32,21 @@ htmlcov/
 # Logs
 *.log
 logs/
+output/
 
 # Data and model artifacts (keep source code and docs in git)
 data/raw/
 data/processed/
 models/
 artifacts/
+
+# Local app state
+.streamlit/
+
+# Shell/editor temp files
+*.swp
+*.swo
+*.tmp
 
 # Python packaging outputs
 build/
