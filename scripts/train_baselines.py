@@ -11,6 +11,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import GradientBoostingClassifier, GradientBoostingRegressor, RandomForestRegressor
+from sklearn.base import clone
 from sklearn.linear_model import ElasticNet, LinearRegression, LogisticRegression, Ridge
 from sklearn.metrics import (
     accuracy_score,
@@ -49,9 +50,19 @@ def mape(y_true: pd.Series, y_pred: np.ndarray) -> float:
     return float(np.mean(np.abs((y_true - y_pred) / (y_true + eps))) * 100.0)
 
 
-def time_split(df: pd.DataFrame, frac_train: float = 0.8) -> tuple[pd.DataFrame, pd.DataFrame]:
-    split_idx = max(1, int(len(df) * frac_train))
-    return df.iloc[:split_idx].copy(), df.iloc[split_idx:].copy()
+def time_train_val_test_split(
+    df: pd.DataFrame,
+    train_frac: float = 0.6,
+    val_frac: float = 0.2,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    train_end = max(1, int(len(df) * train_frac))
+    val_end = max(train_end + 1, int(len(df) * (train_frac + val_frac)))
+    val_end = min(val_end, len(df) - 1)
+    return (
+        df.iloc[:train_end].copy(),
+        df.iloc[train_end:val_end].copy(),
+        df.iloc[val_end:].copy(),
+    )
 
 
 def regression_metrics(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, float]:
@@ -95,27 +106,34 @@ def train_regression_task(
     if len(data) < 40:
         return {"error": f"Not enough rows for {target_col} model comparison."}
 
-    train, test = time_split(data, 0.8)
-    if len(test) == 0:
-        return {"error": f"No holdout rows for {target_col} model comparison."}
+    train, val, test = time_train_val_test_split(data, train_frac=0.6, val_frac=0.2)
+    if len(val) == 0 or len(test) == 0:
+        return {"error": f"Need non-empty validation and test rows for {target_col} comparison."}
 
-    y_train = train[target_col]
-    y_test = test[target_col]
-
-    rows: list[dict[str, Any]] = []
-
-    baseline_pred = test[baseline_col].to_numpy()
-    baseline = regression_metrics(y_test, baseline_pred)
-    rows.append({"model": "baseline_lag1", **baseline})
-
+    validation_rows: list[dict[str, Any]] = []
     for name, estimator in model_dict.items():
-        estimator.fit(train[feature_cols], y_train)
-        pred = estimator.predict(test[feature_cols])
-        rows.append({"model": name, **regression_metrics(y_test, pred)})
+        candidate = clone(estimator)
+        candidate.fit(train[feature_cols], train[target_col])
+        pred = candidate.predict(val[feature_cols])
+        validation_rows.append({"model": name, **regression_metrics(val[target_col], pred)})
 
-    comparison, best_model = model_rows_to_report(rows, sort_key="mae", ascending=True)
-    baseline_mae = next((r["mae"] for r in comparison if r["model"] == "baseline_lag1"), None)
-    best_mae = next((r["mae"] for r in comparison if r["model"] == best_model), None)
+    validation_comparison, best_model = model_rows_to_report(
+        validation_rows,
+        sort_key="mae",
+        ascending=True,
+    )
+    if not best_model:
+        return {"error": f"Could not select a best model for {target_col}."}
+
+    selected_model = clone(model_dict[best_model])
+    train_val = pd.concat([train, val], ignore_index=False)
+    selected_model.fit(train_val[feature_cols], train_val[target_col])
+    test_pred = selected_model.predict(test[feature_cols])
+
+    baseline = regression_metrics(test[target_col], test[baseline_col].to_numpy())
+    selected_test_metrics = regression_metrics(test[target_col], test_pred)
+    baseline_mae = baseline["mae"]
+    best_mae = selected_test_metrics["mae"]
     improvement = None
     if baseline_mae is not None and baseline_mae != 0 and best_mae is not None:
         improvement = float((baseline_mae - best_mae) / baseline_mae * 100.0)
@@ -123,14 +141,18 @@ def train_regression_task(
     return {
         "rows_used": int(len(data)),
         "train_rows": int(len(train)),
+        "validation_rows": int(len(val)),
         "test_rows": int(len(test)),
-        "evaluation_metric": "mae",
+        "model_selection_metric": "validation_mae",
+        "evaluation_metric": "test_mae",
         "baseline_model": "baseline_lag1",
         "baseline_mae": baseline_mae,
         "best_mae": best_mae,
         "best_model": best_model,
         "best_vs_baseline_mae_improvement_pct": improvement,
-        "model_comparison": comparison,
+        "baseline_test_metrics": baseline,
+        "selected_model_test_metrics": selected_test_metrics,
+        "validation_model_comparison": validation_comparison,
     }
 
 
@@ -165,11 +187,13 @@ def train_spike_task(df: pd.DataFrame) -> dict[str, Any]:
     if data["target"].nunique() < 2:
         return {"error": "Spike target has only one class."}
 
-    train, test = time_split(data, 0.8)
-    if len(test) == 0:
-        return {"error": "No holdout rows for spike model."}
+    train, val, test = time_train_val_test_split(data, train_frac=0.6, val_frac=0.2)
+    if len(val) == 0 or len(test) == 0:
+        return {"error": "Need non-empty validation and test rows for spike model."}
     if train["target"].nunique() < 2:
         return {"error": "Training split has only one class for spike target."}
+    if val["target"].nunique() < 2:
+        return {"error": "Validation split has only one class for spike target."}
 
     features = [
         "max_rrp",
@@ -180,12 +204,8 @@ def train_spike_task(df: pd.DataFrame) -> dict[str, Any]:
         "day_of_week",
         "month",
     ]
-    y_test = test["target"]
-
-    rows: list[dict[str, Any]] = []
-
-    baseline_pred = (test["max_rrp"].shift(1).fillna(test["max_rrp"]) >= 300).astype(int).to_numpy()
-    rows.append({"model": "baseline_prev_spike_rule", **classification_metrics(y_test, baseline_pred, None)})
+    baseline_pred = (test["max_rrp"] >= 300).astype(int).to_numpy()
+    baseline_metrics = classification_metrics(test["target"], baseline_pred, None)
 
     models: dict[str, Any] = {
         "logistic_balanced": Pipeline(
@@ -204,19 +224,37 @@ def train_spike_task(df: pd.DataFrame) -> dict[str, Any]:
         "gradient_boosting": GradientBoostingClassifier(random_state=42),
     }
 
+    validation_rows: list[dict[str, Any]] = []
     for name, model in models.items():
-        model.fit(train[features], train["target"])
-        pred = model.predict(test[features])
-        if hasattr(model, "predict_proba"):
-            score = model.predict_proba(test[features])[:, 1]
+        candidate = clone(model)
+        candidate.fit(train[features], train["target"])
+        pred = candidate.predict(val[features])
+        if hasattr(candidate, "predict_proba"):
+            score = candidate.predict_proba(val[features])[:, 1]
         else:
             score = None
-        rows.append({"model": name, **classification_metrics(y_test, pred, score)})
+        validation_rows.append({"model": name, **classification_metrics(val["target"], pred, score)})
 
-    comparison, best_model = model_rows_to_report(rows, sort_key="f1", ascending=False)
+    validation_comparison, best_model = model_rows_to_report(
+        validation_rows,
+        sort_key="f1",
+        ascending=False,
+    )
+    if not best_model:
+        return {"error": "Could not select a best model for spike task."}
 
-    baseline_f1 = next((r["f1"] for r in comparison if r["model"] == "baseline_prev_spike_rule"), None)
-    best_f1 = next((r["f1"] for r in comparison if r["model"] == best_model), None)
+    selected_model = clone(models[best_model])
+    train_val = pd.concat([train, val], ignore_index=False)
+    selected_model.fit(train_val[features], train_val["target"])
+    selected_pred = selected_model.predict(test[features])
+    if hasattr(selected_model, "predict_proba"):
+        selected_score = selected_model.predict_proba(test[features])[:, 1]
+    else:
+        selected_score = None
+    selected_test_metrics = classification_metrics(test["target"], selected_pred, selected_score)
+
+    baseline_f1 = baseline_metrics["f1"]
+    best_f1 = selected_test_metrics["f1"]
     improvement = None
     if baseline_f1 is not None and best_f1 is not None:
         improvement = float((best_f1 - baseline_f1) * 100.0)
@@ -224,17 +262,21 @@ def train_spike_task(df: pd.DataFrame) -> dict[str, Any]:
     return {
         "rows_used": int(len(data)),
         "train_rows": int(len(train)),
+        "validation_rows": int(len(val)),
         "test_rows": int(len(test)),
         "positive_rate": float(data["target"].mean()),
-        "test_positive_count": int((y_test == 1).sum()),
-        "test_negative_count": int((y_test == 0).sum()),
-        "evaluation_metric": "f1",
-        "baseline_model": "baseline_prev_spike_rule",
+        "test_positive_count": int((test["target"] == 1).sum()),
+        "test_negative_count": int((test["target"] == 0).sum()),
+        "model_selection_metric": "validation_f1",
+        "evaluation_metric": "test_f1",
+        "baseline_model": "baseline_current_spike_rule",
         "baseline_f1": baseline_f1,
         "best_f1": best_f1,
         "best_model": best_model,
         "best_vs_baseline_f1_delta_points": improvement,
-        "model_comparison": comparison,
+        "baseline_test_metrics": baseline_metrics,
+        "selected_model_test_metrics": selected_test_metrics,
+        "validation_model_comparison": validation_comparison,
     }
 
 
@@ -246,7 +288,7 @@ def build_findings(report: dict[str, Any]) -> list[str]:
         demand_gain = demand.get("best_vs_baseline_mae_improvement_pct")
         demand_gain_txt = f"{demand_gain:.2f}%" if demand_gain is not None else "N/A"
         findings.append(
-            f"Demand forecast: {demand['best_model']} reached MAE {demand['best_mae']:.2f}, improving {demand_gain_txt} vs lag baseline."
+            f"Demand forecast: validation selected {demand['best_model']}, which reached test MAE {demand['best_mae']:.2f}, improving {demand_gain_txt} vs lag baseline."
         )
 
     price = report["tasks"]["price_next_day"]
@@ -254,14 +296,14 @@ def build_findings(report: dict[str, Any]) -> list[str]:
         price_gain = price.get("best_vs_baseline_mae_improvement_pct")
         price_gain_txt = f"{price_gain:.2f}%" if price_gain is not None else "N/A"
         findings.append(
-            f"Price forecast: {price['best_model']} reached MAE {price['best_mae']:.2f}, improving {price_gain_txt} vs lag baseline."
+            f"Price forecast: validation selected {price['best_model']}, which reached test MAE {price['best_mae']:.2f}, improving {price_gain_txt} vs lag baseline."
         )
 
     spike = report["tasks"]["spike_next_day"]
     if "error" not in spike:
-        best = spike["model_comparison"][0]
+        best = spike["selected_model_test_metrics"]
         findings.append(
-            f"Spike alerting: {spike['best_model']} reached F1 {best['f1']:.3f}, recall {best['recall']:.3f}, precision {best['precision']:.3f}."
+            f"Spike alerting: validation selected {spike['best_model']}, which reached test F1 {best['f1']:.3f}, recall {best['recall']:.3f}, precision {best['precision']:.3f}."
         )
         findings.append(
             f"Spike class is imbalanced ({spike['positive_rate'] * 100:.1f}% positive days), so recall/F1 matter more than raw accuracy."
@@ -344,6 +386,11 @@ def main() -> None:
             "rows": int(len(frame)),
             "min_date": str(pd.to_datetime(frame["date"]).min().date()),
             "max_date": str(pd.to_datetime(frame["date"]).max().date()),
+        },
+        "validation_setup": {
+            "approach": "time_ordered_train_validation_test",
+            "fractions": {"train": 0.60, "validation": 0.20, "test": 0.20},
+            "selection_rule": "select the best model on validation, then refit on train+validation before one-time test evaluation",
         },
         "tasks": {
             "demand_next_day": train_regression_task(

@@ -17,6 +17,7 @@ from sklearn.ensemble import (
     RandomForestClassifier,
     RandomForestRegressor,
 )
+from sklearn.base import clone
 from sklearn.linear_model import ElasticNet, LinearRegression, LogisticRegression, Ridge
 from sklearn.metrics import (
     accuracy_score,
@@ -55,9 +56,19 @@ def mape(y_true: pd.Series, y_pred: np.ndarray) -> float:
     return float(np.mean(np.abs((y_true - y_pred) / (y_true + eps))) * 100.0)
 
 
-def time_split(df: pd.DataFrame, frac_train: float = 0.8) -> tuple[pd.DataFrame, pd.DataFrame]:
-    split_idx = max(1, int(len(df) * frac_train))
-    return df.iloc[:split_idx].copy(), df.iloc[split_idx:].copy()
+def time_train_val_test_split(
+    df: pd.DataFrame,
+    train_frac: float = 0.6,
+    val_frac: float = 0.2,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    train_end = max(1, int(len(df) * train_frac))
+    val_end = max(train_end + 1, int(len(df) * (train_frac + val_frac)))
+    val_end = min(val_end, len(df) - 1)
+    return (
+        df.iloc[:train_end].copy(),
+        df.iloc[train_end:val_end].copy(),
+        df.iloc[val_end:].copy(),
+    )
 
 
 def regression_metrics(y_true: pd.Series, y_pred: np.ndarray) -> dict[str, float]:
@@ -104,6 +115,27 @@ def drop_lag_warmup_rows(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     return out, dropped
 
 
+def next_day_series(df: pd.DataFrame, value_col: str, date_col: str = "date") -> pd.Series:
+    current_dates = pd.to_datetime(df[date_col])
+    next_dates = current_dates.shift(-1)
+    next_values = df[value_col].shift(-1)
+    consecutive_mask = next_dates.eq(current_dates + pd.Timedelta(days=1))
+    return next_values.where(consecutive_mask)
+
+
+def next_day_binary_label(
+    df: pd.DataFrame,
+    value_col: str,
+    threshold: float,
+    date_col: str = "date",
+) -> pd.Series:
+    next_values = next_day_series(df, value_col=value_col, date_col=date_col)
+    out = pd.Series(pd.NA, index=df.index, dtype="Int64")
+    mask = next_values.notna()
+    out.loc[mask] = (next_values.loc[mask] >= threshold).astype("Int64")
+    return out
+
+
 def train_regression_task(
     df: pd.DataFrame,
     target_col: str,
@@ -117,27 +149,34 @@ def train_regression_task(
     if len(data) < 120:
         return {"error": f"Not enough rows for {target_col} model comparison."}
 
-    train, test = time_split(data, 0.8)
-    if len(test) == 0:
-        return {"error": f"No holdout rows for {target_col} model comparison."}
+    train, val, test = time_train_val_test_split(data, train_frac=0.6, val_frac=0.2)
+    if len(val) == 0 or len(test) == 0:
+        return {"error": f"Need non-empty validation and test rows for {target_col} comparison."}
 
-    y_train = train[target_col]
-    y_test = test[target_col]
-
-    rows: list[dict[str, Any]] = []
-
-    baseline_pred = test[baseline_col].to_numpy()
-    baseline = regression_metrics(y_test, baseline_pred)
-    rows.append({"model": "baseline_lag1", **baseline})
-
+    validation_rows: list[dict[str, Any]] = []
     for name, estimator in model_dict.items():
-        estimator.fit(train[feature_cols], y_train)
-        pred = estimator.predict(test[feature_cols])
-        rows.append({"model": name, **regression_metrics(y_test, pred)})
+        candidate = clone(estimator)
+        candidate.fit(train[feature_cols], train[target_col])
+        pred = candidate.predict(val[feature_cols])
+        validation_rows.append({"model": name, **regression_metrics(val[target_col], pred)})
 
-    comparison, best_model = model_rows_to_report(rows, sort_key="mae", ascending=True)
-    baseline_mae = next((r["mae"] for r in comparison if r["model"] == "baseline_lag1"), None)
-    best_mae = next((r["mae"] for r in comparison if r["model"] == best_model), None)
+    validation_comparison, best_model = model_rows_to_report(
+        validation_rows,
+        sort_key="mae",
+        ascending=True,
+    )
+    if not best_model:
+        return {"error": f"Could not select a best model for {target_col}."}
+
+    selected_model = clone(model_dict[best_model])
+    train_val = pd.concat([train, val], ignore_index=False)
+    selected_model.fit(train_val[feature_cols], train_val[target_col])
+    test_pred = selected_model.predict(test[feature_cols])
+
+    baseline = regression_metrics(test[target_col], test[baseline_col].to_numpy())
+    selected_test_metrics = regression_metrics(test[target_col], test_pred)
+    baseline_mae = baseline["mae"]
+    best_mae = selected_test_metrics["mae"]
 
     improvement = None
     if baseline_mae is not None and baseline_mae != 0 and best_mae is not None:
@@ -146,28 +185,33 @@ def train_regression_task(
     return {
         "rows_used": int(len(data)),
         "train_rows": int(len(train)),
+        "validation_rows": int(len(val)),
         "test_rows": int(len(test)),
         "split": {
             "train_start": str(train["date"].min().date()),
             "train_end": str(train["date"].max().date()),
+            "validation_start": str(val["date"].min().date()),
+            "validation_end": str(val["date"].max().date()),
             "test_start": str(test["date"].min().date()),
             "test_end": str(test["date"].max().date()),
         },
-        "model_selection_metric": "test_mae",
-        "evaluation_metric": "mae",
+        "model_selection_metric": "validation_mae",
+        "evaluation_metric": "test_mae",
         "baseline_model": "baseline_lag1",
         "baseline_mae": baseline_mae,
         "best_mae": best_mae,
         "best_model": best_model,
         "best_vs_baseline_mae_improvement_pct": improvement,
-        "model_comparison": comparison,
+        "baseline_test_metrics": baseline,
+        "selected_model_test_metrics": selected_test_metrics,
+        "validation_model_comparison": validation_comparison,
     }
 
 
 def train_high_price_task(df: pd.DataFrame) -> dict[str, Any]:
     required = [
         "next_day_high_price",
-        "prev_day_high_price",
+        "current_day_high_price",
         "RRP_lag_1",
         "RRP_lag_7",
         "RRP_roll_mean_7",
@@ -191,11 +235,13 @@ def train_high_price_task(df: pd.DataFrame) -> dict[str, Any]:
     if data["target"].nunique() < 2:
         return {"error": "High-price target has only one class."}
 
-    train, test = time_split(data, 0.8)
-    if len(test) == 0:
-        return {"error": "No holdout rows for next-day high-price task."}
+    train, val, test = time_train_val_test_split(data, train_frac=0.6, val_frac=0.2)
+    if len(val) == 0 or len(test) == 0:
+        return {"error": "Need non-empty validation and test rows for next-day high-price task."}
     if train["target"].nunique() < 2:
         return {"error": "Training split has only one class for next-day high-price task."}
+    if val["target"].nunique() < 2:
+        return {"error": "Validation split has only one class for next-day high-price task."}
 
     features = [
         "RRP_lag_1",
@@ -213,12 +259,8 @@ def train_high_price_task(df: pd.DataFrame) -> dict[str, Any]:
         "school_day",
         "holiday",
     ]
-    y_test = test["target"]
-
-    rows: list[dict[str, Any]] = []
-
-    baseline_pred = test["prev_day_high_price"].astype(int).to_numpy()
-    rows.append({"model": "baseline_prev_high_price_day", **classification_metrics(y_test, baseline_pred, None)})
+    baseline_pred = test["current_day_high_price"].astype(int).to_numpy()
+    baseline_metrics = classification_metrics(test["target"], baseline_pred, None)
 
     models: dict[str, Any] = {
         "logistic_balanced": Pipeline(
@@ -237,15 +279,34 @@ def train_high_price_task(df: pd.DataFrame) -> dict[str, Any]:
         ),
     }
 
+    validation_rows: list[dict[str, Any]] = []
     for name, model in models.items():
-        model.fit(train[features], train["target"])
-        pred = model.predict(test[features])
-        score = model.predict_proba(test[features])[:, 1] if hasattr(model, "predict_proba") else None
-        rows.append({"model": name, **classification_metrics(y_test, pred, score)})
+        candidate = clone(model)
+        candidate.fit(train[features], train["target"])
+        pred = candidate.predict(val[features])
+        score = candidate.predict_proba(val[features])[:, 1] if hasattr(candidate, "predict_proba") else None
+        validation_rows.append({"model": name, **classification_metrics(val["target"], pred, score)})
 
-    comparison, best_model = model_rows_to_report(rows, sort_key="f1", ascending=False)
-    baseline_f1 = next((r["f1"] for r in comparison if r["model"] == "baseline_prev_high_price_day"), None)
-    best_f1 = next((r["f1"] for r in comparison if r["model"] == best_model), None)
+    validation_comparison, best_model = model_rows_to_report(
+        validation_rows,
+        sort_key="f1",
+        ascending=False,
+    )
+    if not best_model:
+        return {"error": "Could not select a best model for next-day high-price task."}
+
+    selected_model = clone(models[best_model])
+    train_val = pd.concat([train, val], ignore_index=False)
+    selected_model.fit(train_val[features], train_val["target"])
+    selected_pred = selected_model.predict(test[features])
+    selected_score = (
+        selected_model.predict_proba(test[features])[:, 1]
+        if hasattr(selected_model, "predict_proba")
+        else None
+    )
+    selected_test_metrics = classification_metrics(test["target"], selected_pred, selected_score)
+    baseline_f1 = baseline_metrics["f1"]
+    best_f1 = selected_test_metrics["f1"]
 
     improvement = None
     if baseline_f1 is not None and best_f1 is not None:
@@ -254,24 +315,29 @@ def train_high_price_task(df: pd.DataFrame) -> dict[str, Any]:
     return {
         "rows_used": int(len(data)),
         "train_rows": int(len(train)),
+        "validation_rows": int(len(val)),
         "test_rows": int(len(test)),
         "positive_rate": float(data["target"].mean()),
-        "test_positive_count": int((y_test == 1).sum()),
-        "test_negative_count": int((y_test == 0).sum()),
+        "test_positive_count": int((test["target"] == 1).sum()),
+        "test_negative_count": int((test["target"] == 0).sum()),
         "split": {
             "train_start": str(train["date"].min().date()),
             "train_end": str(train["date"].max().date()),
+            "validation_start": str(val["date"].min().date()),
+            "validation_end": str(val["date"].max().date()),
             "test_start": str(test["date"].min().date()),
             "test_end": str(test["date"].max().date()),
         },
-        "model_selection_metric": "test_f1",
-        "evaluation_metric": "f1",
-        "baseline_model": "baseline_prev_high_price_day",
+        "model_selection_metric": "validation_f1",
+        "evaluation_metric": "test_f1",
+        "baseline_model": "baseline_current_high_price_day",
         "baseline_f1": baseline_f1,
         "best_f1": best_f1,
         "best_model": best_model,
         "best_vs_baseline_f1_delta_points": improvement,
-        "model_comparison": comparison,
+        "baseline_test_metrics": baseline_metrics,
+        "selected_model_test_metrics": selected_test_metrics,
+        "validation_model_comparison": validation_comparison,
     }
 
 
@@ -283,7 +349,7 @@ def build_findings(report: dict[str, Any]) -> list[str]:
         gain = demand.get("best_vs_baseline_mae_improvement_pct")
         gain_txt = f"{gain:.2f}%" if gain is not None else "N/A"
         findings.append(
-            f"Demand forecast: {demand['best_model']} reached MAE {demand['best_mae']:.2f}, improving {gain_txt} vs lag baseline."
+            f"Demand forecast: validation selected {demand['best_model']}, which reached test MAE {demand['best_mae']:.2f}, improving {gain_txt} vs lag baseline."
         )
 
     price = report["tasks"]["rrp_next_day"]
@@ -291,21 +357,21 @@ def build_findings(report: dict[str, Any]) -> list[str]:
         gain = price.get("best_vs_baseline_mae_improvement_pct")
         gain_txt = f"{gain:.2f}%" if gain is not None else "N/A"
         findings.append(
-            f"Price forecast: {price['best_model']} reached MAE {price['best_mae']:.2f}, improving {gain_txt} vs lag baseline."
+            f"Price forecast: validation selected {price['best_model']}, which reached test MAE {price['best_mae']:.2f}, improving {gain_txt} vs lag baseline."
         )
 
     spike = report["tasks"]["high_price_next_day"]
     if "error" not in spike:
-        best = spike["model_comparison"][0]
+        best = spike["selected_model_test_metrics"]
         findings.append(
-            f"High-price alerting: {spike['best_model']} reached F1 {best['f1']:.3f}, recall {best['recall']:.3f}, precision {best['precision']:.3f}."
+            f"High-price alerting: validation selected {spike['best_model']}, which reached test F1 {best['f1']:.3f}, recall {best['recall']:.3f}, precision {best['precision']:.3f}."
         )
         findings.append(
             f"High-price class is imbalanced ({spike['positive_rate'] * 100:.1f}% positive days), so recall/F1 are primary metrics."
         )
 
     findings.append(
-        "This benchmark follows common high-vote Kaggle patterns: lag/rolling features, weather/calendar covariates, and a strict time-ordered train/test holdout."
+        "This benchmark follows common high-vote Kaggle patterns: lag/rolling features, weather/calendar covariates, and a strict time-ordered train/validation/test split."
     )
     findings.append(
         "Leakage guard: no same-day demand target leakage in features for next-day tasks."
@@ -320,10 +386,10 @@ def main() -> None:
     frame = pd.read_parquet(args.kaggle_features).sort_values("date").copy()
     frame["date"] = pd.to_datetime(frame["date"])
 
-    frame["next_day_demand"] = frame["demand"].shift(-1)
-    frame["next_day_RRP"] = frame["RRP"].shift(-1)
-    frame["next_day_high_price"] = (frame["next_day_RRP"] >= 100).astype("Int64")
-    frame["prev_day_high_price"] = (frame["RRP"].shift(1) >= 100).astype("Int64")
+    frame["next_day_demand"] = next_day_series(frame, "demand", "date")
+    frame["next_day_RRP"] = next_day_series(frame, "RRP", "date")
+    frame["next_day_high_price"] = next_day_binary_label(frame, "RRP", 100.0, "date")
+    frame["current_day_high_price"] = (frame["RRP"] >= 100).astype("Int64")
     frame, dropped_for_lag_rows = drop_lag_warmup_rows(frame)
 
     demand_models = {
@@ -430,9 +496,9 @@ def main() -> None:
             "max_date": str(frame["date"].max().date()),
         },
         "validation_setup": {
-            "approach": "time_ordered_train_test_only",
-            "fractions": {"train": 0.80, "test": 0.20},
-            "selection_rule": "compare tuned top-5 models directly on test holdout",
+            "approach": "time_ordered_train_validation_test",
+            "fractions": {"train": 0.60, "validation": 0.20, "test": 0.20},
+            "selection_rule": "select the best model on validation, then refit on train+validation before one-time test evaluation",
             "model_suite": [
                 "linear_regression",
                 "ridge_regression",

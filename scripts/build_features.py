@@ -60,6 +60,27 @@ def add_lag_and_rolling_features(
     return out
 
 
+def next_day_series(df: pd.DataFrame, value_col: str, date_col: str = "date") -> pd.Series:
+    current_dates = pd.to_datetime(df[date_col])
+    next_dates = current_dates.shift(-1)
+    next_values = df[value_col].shift(-1)
+    consecutive_mask = next_dates.eq(current_dates + pd.Timedelta(days=1))
+    return next_values.where(consecutive_mask)
+
+
+def next_day_binary_label(
+    df: pd.DataFrame,
+    value_col: str,
+    threshold: float,
+    date_col: str = "date",
+) -> pd.Series:
+    next_values = next_day_series(df, value_col=value_col, date_col=date_col)
+    out = pd.Series(pd.NA, index=df.index, dtype="Int64")
+    mask = next_values.notna()
+    out.loc[mask] = (next_values.loc[mask] >= threshold).astype("Int64")
+    return out
+
+
 def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
     k = pd.read_csv(kaggle_csv, parse_dates=["date"]).sort_values("date")
     k["school_day"] = (k["school_day"].astype(str).str.upper() == "Y").astype(int)
@@ -117,10 +138,10 @@ def build_aemo_daily(aemo_5min: Path) -> pd.DataFrame:
     )
     daily = add_time_features(daily, "date")
     daily = add_lag_and_rolling_features(daily, ["demand_mwh", "weighted_rrp"], "date")
-    daily["next_day_demand_mwh"] = daily["demand_mwh"].shift(-1)
-    daily["next_day_weighted_rrp"] = daily["weighted_rrp"].shift(-1)
-    daily["next_day_intervals"] = daily["intervals"].shift(-1)
-    daily["next_day_price_spike"] = (daily["max_rrp"].shift(-1) >= 300).astype("Int64")
+    daily["next_day_demand_mwh"] = next_day_series(daily, "demand_mwh", "date")
+    daily["next_day_weighted_rrp"] = next_day_series(daily, "weighted_rrp", "date")
+    daily["next_day_intervals"] = next_day_series(daily, "intervals", "date")
+    daily["next_day_price_spike"] = next_day_binary_label(daily, "max_rrp", 300, "date")
     return daily
 
 

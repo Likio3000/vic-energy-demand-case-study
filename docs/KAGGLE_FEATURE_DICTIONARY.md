@@ -3,8 +3,8 @@
 Scope note: this project is currently **Kaggle-only**. AEMO work is parked for now.
 
 Dataset:
-- Source file: `/Users/alexbethune/Projects/Data_analyst/data/raw/kaggle/vic_electricity_daily.csv`
-- Engineered feature file: `/Users/alexbethune/Projects/Data_analyst/data/processed/features/kaggle_daily_features.parquet`
+- Source file: `/Users/alexbethune/Projects/Data_analyst/vic-energy-demand-case-study/data/raw/kaggle/vic_electricity_daily.csv`
+- Engineered feature file: `/Users/alexbethune/Projects/Data_analyst/vic-energy-demand-case-study/data/processed/features/kaggle_daily_features.parquet`
 - Coverage: `2015-01-01` to `2020-10-06`
 - Rows: `2,106`
 
@@ -60,7 +60,7 @@ Dataset:
 
 ## Benchmark-Only Derived Targets (Created During Training)
 
-These are created inside `/Users/alexbethune/Projects/Data_analyst/scripts/train_kaggle_benchmarks.py` and are not persisted in the parquet feature table.
+These are created inside `/Users/alexbethune/Projects/Data_analyst/vic-energy-demand-case-study/scripts/train_kaggle_benchmarks.py` and are not persisted in the parquet feature table.
 
 | Column | Meaning | Formula |
 |---|---|---|

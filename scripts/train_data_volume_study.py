@@ -110,6 +110,34 @@ def drop_lag_warmup_rows(df: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     return out, before - len(out)
 
 
+def filter_complete_days(df: pd.DataFrame, intervals_col: str = "intervals") -> pd.DataFrame:
+    out = df.copy()
+    if intervals_col in out.columns:
+        out = out[out[intervals_col] == 288].copy()
+    return out
+
+
+def next_day_series(df: pd.DataFrame, value_col: str, date_col: str = "date") -> pd.Series:
+    current_dates = pd.to_datetime(df[date_col])
+    next_dates = current_dates.shift(-1)
+    next_values = df[value_col].shift(-1)
+    consecutive_mask = next_dates.eq(current_dates + pd.Timedelta(days=1))
+    return next_values.where(consecutive_mask)
+
+
+def next_day_binary_label(
+    df: pd.DataFrame,
+    value_col: str,
+    threshold: float,
+    date_col: str = "date",
+) -> pd.Series:
+    next_values = next_day_series(df, value_col=value_col, date_col=date_col)
+    out = pd.Series(pd.NA, index=df.index, dtype="Int64")
+    mask = next_values.notna()
+    out.loc[mask] = (next_values.loc[mask] >= threshold).astype("Int64")
+    return out
+
+
 def pick_recent_test_start(df: pd.DataFrame, test_days: int) -> pd.Timestamp:
     if len(df) <= test_days:
         raise ValueError("Not enough rows to create requested holdout window.")
@@ -238,6 +266,7 @@ def main() -> None:
 
     aemo = pd.read_parquet(args.aemo_compatible_features).sort_values("date").copy()
     aemo["date"] = pd.to_datetime(aemo["date"])
+    aemo = filter_complete_days(aemo)
     aemo["source"] = "aemo_harmonized"
 
     shared_cols = sorted(set(kaggle.columns).intersection(aemo.columns).difference({"source"}))
@@ -246,10 +275,15 @@ def main() -> None:
     full = full.drop_duplicates(subset=["date"], keep="last").reset_index(drop=True)
     full, dropped_for_lag = drop_lag_warmup_rows(full)
 
-    full["next_day_demand"] = full["demand"].shift(-1)
-    full["next_day_RRP"] = full["RRP"].shift(-1)
-    full["next_day_high_price"] = (full["next_day_RRP"] >= args.high_price_threshold).astype("Int64")
-    full["prev_day_high_price"] = (full["RRP"].shift(1) >= args.high_price_threshold).astype("Int64")
+    full["next_day_demand"] = next_day_series(full, "demand", "date")
+    full["next_day_RRP"] = next_day_series(full, "RRP", "date")
+    full["next_day_high_price"] = next_day_binary_label(
+        full,
+        value_col="RRP",
+        threshold=args.high_price_threshold,
+        date_col="date",
+    )
+    full["current_day_high_price"] = (full["RRP"] >= args.high_price_threshold).astype("Int64")
 
     demand_features = [
         "demand_lag_1",
@@ -357,7 +391,7 @@ def main() -> None:
                     test_mask=test_mask,
                     feature_cols=spike_features,
                     target_col="next_day_high_price",
-                    baseline_col="prev_day_high_price",
+                    baseline_col="current_day_high_price",
                     model=GradientBoostingClassifier(random_state=42),
                 ),
             },

@@ -59,16 +59,15 @@ Purpose: define a single feature contract so live AEMO data can be transformed i
 ## Implemented scripts
 
 - Harmonization build:
-  - `/Users/alexbethune/Projects/Data_analyst/scripts/build_aemo_kaggle_compatible.py`
+  - `/Users/alexbethune/Projects/Data_analyst/vic-energy-demand-case-study/scripts/build_aemo_kaggle_compatible.py`
 - Latest-day prediction using harmonized live row:
-  - `/Users/alexbethune/Projects/Data_analyst/scripts/predict_latest_vic.py`
+  - `/Users/alexbethune/Projects/Data_analyst/vic-energy-demand-case-study/scripts/predict_latest_vic.py`
 
 ## Current output artifacts
 
 - Harmonized features:
-  - `/Users/alexbethune/Projects/Data_analyst/data/processed/features/aemo_kaggle_compatible_features.parquet`
+  - `/Users/alexbethune/Projects/Data_analyst/vic-energy-demand-case-study/data/processed/features/aemo_kaggle_compatible_features.parquet`
 - Harmonization summary:
-  - `/Users/alexbethune/Projects/Data_analyst/data/processed/features/aemo_kaggle_compatible_summary.json`
+  - `/Users/alexbethune/Projects/Data_analyst/vic-energy-demand-case-study/data/processed/features/aemo_kaggle_compatible_summary.json`
 - Latest prediction payload:
-  - `/Users/alexbethune/Projects/Data_analyst/data/processed/latest_vic_predictions.json`
-
+  - `/Users/alexbethune/Projects/Data_analyst/vic-energy-demand-case-study/data/processed/latest_vic_predictions.json`

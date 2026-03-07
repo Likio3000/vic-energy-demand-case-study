@@ -226,12 +226,27 @@ def pct(value: Any) -> str:
     return f"{float(value):.2f}%"
 
 
+def filter_complete_days(df: pd.DataFrame, intervals_col: str = "intervals") -> pd.DataFrame:
+    out = df.copy()
+    if intervals_col in out.columns:
+        out = out[out[intervals_col] == 288].copy()
+    return out
+
+
+def next_day_series(df: pd.DataFrame, value_col: str, date_col: str = "date") -> pd.Series:
+    current_dates = pd.to_datetime(df[date_col])
+    next_dates = current_dates.shift(-1)
+    next_values = df[value_col].shift(-1)
+    consecutive_mask = next_dates.eq(current_dates + pd.Timedelta(days=1))
+    return next_values.where(consecutive_mask)
+
+
 def build_full_combined(kaggle: pd.DataFrame, aemo: pd.DataFrame) -> pd.DataFrame:
     if kaggle.empty or aemo.empty:
         return pd.DataFrame()
 
     k = kaggle.copy()
-    a = aemo.copy()
+    a = filter_complete_days(aemo)
     k["source"] = "kaggle"
     a["source"] = "aemo_harmonized"
 
@@ -272,7 +287,7 @@ def build_study_frame_for_predictions(kaggle: pd.DataFrame, aemo: pd.DataFrame) 
         return pd.DataFrame()
 
     k = canonicalize_frame(kaggle).copy()
-    a = canonicalize_frame(aemo).copy()
+    a = filter_complete_days(canonicalize_frame(aemo)).copy()
     k["source"] = "kaggle"
     a["source"] = "aemo_harmonized"
 
@@ -285,7 +300,7 @@ def build_study_frame_for_predictions(kaggle: pd.DataFrame, aemo: pd.DataFrame) 
     if "demand" not in full.columns:
         return pd.DataFrame()
 
-    full["next_day_demand"] = full["demand"].shift(-1)
+    full["next_day_demand"] = next_day_series(full, "demand", "date")
     return full
 
 

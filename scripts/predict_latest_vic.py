@@ -51,6 +51,34 @@ def drop_lag_warmup_rows(df: pd.DataFrame) -> pd.DataFrame:
     return df.dropna(subset=lag_cols).copy()
 
 
+def filter_complete_days(df: pd.DataFrame, intervals_col: str = "intervals") -> pd.DataFrame:
+    out = df.copy()
+    if intervals_col in out.columns:
+        out = out[out[intervals_col] == 288].copy()
+    return out
+
+
+def next_day_series(df: pd.DataFrame, value_col: str, date_col: str = "date") -> pd.Series:
+    current_dates = pd.to_datetime(df[date_col])
+    next_dates = current_dates.shift(-1)
+    next_values = df[value_col].shift(-1)
+    consecutive_mask = next_dates.eq(current_dates + pd.Timedelta(days=1))
+    return next_values.where(consecutive_mask)
+
+
+def next_day_binary_label(
+    df: pd.DataFrame,
+    value_col: str,
+    threshold: float,
+    date_col: str = "date",
+) -> pd.Series:
+    next_values = next_day_series(df, value_col=value_col, date_col=date_col)
+    out = pd.Series(pd.NA, index=df.index, dtype="Int64")
+    mask = next_values.notna()
+    out.loc[mask] = (next_values.loc[mask] >= threshold).astype("Int64")
+    return out
+
+
 def build_models() -> tuple[Any, Any, Any]:
     demand_model = GradientBoostingRegressor(
         n_estimators=700,
@@ -78,9 +106,14 @@ def main() -> None:
     kaggle["date"] = pd.to_datetime(kaggle["date"])
     kaggle = drop_lag_warmup_rows(kaggle)
 
-    kaggle["next_day_demand"] = kaggle["demand"].shift(-1)
-    kaggle["next_day_RRP"] = kaggle["RRP"].shift(-1)
-    kaggle["next_day_high_price"] = (kaggle["next_day_RRP"] >= args.high_price_threshold).astype("Int64")
+    kaggle["next_day_demand"] = next_day_series(kaggle, "demand", "date")
+    kaggle["next_day_RRP"] = next_day_series(kaggle, "RRP", "date")
+    kaggle["next_day_high_price"] = next_day_binary_label(
+        kaggle,
+        value_col="RRP",
+        threshold=args.high_price_threshold,
+        date_col="date",
+    )
 
     demand_features = [
         "demand_lag_1",
@@ -145,11 +178,12 @@ def main() -> None:
     live = pd.read_parquet(args.live_features).sort_values("date").copy()
     live["date"] = pd.to_datetime(live["date"])
     live = drop_lag_warmup_rows(live)
+    live = filter_complete_days(live)
 
     required_live_cols = sorted(set(demand_features + price_features + spike_features))
     live_ready = live.dropna(subset=required_live_cols).copy()
     if live_ready.empty:
-        raise RuntimeError("No live rows have complete features for prediction.")
+        raise RuntimeError("No complete live rows have full features for prediction.")
 
     latest = live_ready.iloc[-1]
     latest_date = latest["date"]
