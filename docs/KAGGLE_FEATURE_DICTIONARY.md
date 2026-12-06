@@ -43,8 +43,8 @@ Dataset:
 | `max_temperature` | Max temperature | passthrough | Celsius. |
 | `solar_exposure` | Same as raw | passthrough | MJ/m^2. |
 | `rainfall` | Same as raw | passthrough | mm. |
-| `school_day` | School-day flag | `1` if raw `Y`, else `0` | Binary feature. |
-| `holiday` | Holiday flag | `1` if raw `Y`, else `0` | Binary feature. |
+| `school_day` | School-day flag | `Y` → `1`, `N` → `0` | Required calendar flag. |
+| `holiday` | Holiday flag | `Y` → `1`, `N` → `0` | Required calendar flag. |
 | `day_of_week` | Day index | `date.dayofweek` | `0=Mon ... 6=Sun`. |
 | `month` | Month number | `date.month` | `1..12`. |
 | `week_of_year` | ISO week number | `date.isocalendar().week` | `1..53`. |
@@ -57,6 +57,8 @@ Dataset:
 | `RRP_lag_7` | Price one week ago | `RRP(t-7)` | 7 leading nulls by construction. |
 | `RRP_roll_mean_7` | 7-day rolling mean price | mean of `t-6..t` RRP | Uses `min_periods=3`. |
 | `RRP_roll_std_7` | 7-day rolling std of price | std of `t-6..t` RRP | Uses `min_periods=3`. |
+
+The Kaggle importer ignores case and surrounding whitespace in these two flags. A missing column stops the build. An empty or unrecognized value reports the column and date so the source record can be corrected and the build retried. Missing weather readings remain null.
 
 ## Benchmark-Only Derived Targets (Created During Training)
 

@@ -81,10 +81,25 @@ def next_day_binary_label(
     return out
 
 
+def encode_calendar_flag(frame: pd.DataFrame, column: str) -> pd.Series:
+    if column not in frame:
+        raise ValueError(f"Kaggle CSV is missing required column '{column}'")
+    raw = frame[column]
+    encoded = raw.str.strip().str.upper().map({"Y": 1, "N": 0})
+    invalid = encoded.isna()
+    if invalid.any():
+        idx = raw.index[invalid][0]
+        value = raw.at[idx]
+        received = "missing" if pd.isna(value) or not value.strip() else repr(value)
+        raise ValueError(f"{column} on {frame.at[idx, 'date']}: expected Y or N, got {received}")
+    return encoded.astype(int)
+
+
 def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
-    k = pd.read_csv(kaggle_csv, parse_dates=["date"]).sort_values("date")
-    k["school_day"] = (k["school_day"].astype(str).str.upper() == "Y").astype(int)
-    k["holiday"] = (k["holiday"].astype(str).str.upper() == "Y").astype(int)
+    flag_types = {"school_day": "string", "holiday": "string"}
+    k = pd.read_csv(kaggle_csv, parse_dates=["date"], dtype=flag_types).sort_values("date")
+    for column in flag_types:
+        k[column] = encode_calendar_flag(k, column)
     keep_cols = [
         "date",
         "demand",
