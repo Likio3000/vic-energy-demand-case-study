@@ -32,6 +32,11 @@ train_kaggle_benchmarks = load_module(
 
 
 class RegressionFixTests(unittest.TestCase):
+    def test_demo_fixture_matches_kaggle_targets(self) -> None:
+        frame = pd.read_csv(ROOT / "examples/synthetic_daily_demand.csv", parse_dates=["date"])
+        targets = train_kaggle_benchmarks.next_day_series(frame, "demand_mwh")
+        self.assertEqual(targets.dropna().to_dict(), {0: 120, 2: 105})
+
     def test_next_day_binary_label_preserves_gaps_and_missing(self) -> None:
         frame = pd.DataFrame(
             {
