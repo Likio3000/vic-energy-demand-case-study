@@ -2,20 +2,28 @@
 
 Forecasting-focused case study for Victoria electricity demand and price, built with Python, scikit-learn, and Streamlit.
 
-## What This Project Covers
+## Quick start
 
-- Builds daily forecasting features from:
-  - the Kaggle Victoria electricity demand dataset
-  - AEMO VIC1 5-minute dispatch data
-- Trains benchmark models for:
-  - next-day demand
-  - next-day price
-  - next-day high-price / spike classification
-- Compares data-volume strategies:
-  - Kaggle-only
-  - full combined history
-  - recent-only training
-- Serves a Streamlit dashboard for exploring the case study results
+From a fresh clone, run this command from the repository root with Python 3.9 or newer. It reads the [four synthetic daily readings](examples/synthetic_daily_demand.csv) using the standard library.
+
+```bash
+python3 scripts/demo_missing_day.py
+```
+
+```text
+Synthetic daily demand (MWh)
+date        observed  next day
+2025-01-01       100  120
+2025-01-02       120  unavailable (missing day)
+2025-01-04        95  105
+2025-01-05       105  unavailable (end of sample)
+```
+
+The 2 January reading has no next-day target because 3 January is missing. The 4 January reading still has a valid target. The [Kaggle benchmark](scripts/train_kaggle_benchmarks.py) applies this calendar-day rule before model evaluation. The demo illustrates target construction and does not train a forecast.
+
+## Study scope
+
+The current track uses daily Victoria electricity data from Kaggle to compare next-day demand, price and high-price baselines. The earlier AEMO VIC1 five-minute work, combined-history comparisons and live-style predictions are paused. The [runbook](docs/RUNBOOK.md) separates the Kaggle workflow from those historical steps. The full study and Streamlit dashboard require external inputs.
 
 ## Tech Stack
 
@@ -39,62 +47,10 @@ Forecasting-focused case study for Victoria electricity demand and price, built 
 └── notebooks/
 ```
 
-## Quick Start
-
-1. Create or activate the virtual environment:
-
-```bash
-cd /Users/alexbethune/Projects/Data_analyst/vic-energy-demand-case-study
-source .venv/bin/activate
-```
-
-2. Build features:
-
-```bash
-python scripts/build_features.py \
-  --kaggle-csv data/raw/kaggle/vic_electricity_daily.csv \
-  --aemo-5min data/processed/aemo_vic1_dispatch_5min.parquet \
-  --out-dir data/processed/features
-```
-
-3. Train benchmark reports:
-
-```bash
-python scripts/train_kaggle_benchmarks.py \
-  --kaggle-features data/processed/features/kaggle_daily_features.parquet \
-  --out data/processed/kaggle_model_metrics.json
-
-python scripts/train_baselines.py \
-  --aemo-features data/processed/features/aemo_daily_features.parquet \
-  --out data/processed/model_metrics.json
-
-python scripts/train_data_volume_study.py \
-  --kaggle-features data/processed/features/kaggle_daily_features.parquet \
-  --aemo-compatible-features data/processed/features/aemo_kaggle_compatible_full_20201007_20260219.parquet \
-  --out data/processed/data_volume_study_metrics.json
-```
-
-4. Run the dashboard:
-
-```bash
-streamlit run app.py
-```
-
-## Prediction Script
-
-To generate the latest next-day forecast from the harmonized live-style feature table:
-
-```bash
-python scripts/predict_latest_vic.py \
-  --kaggle-features data/processed/features/kaggle_daily_features.parquet \
-  --live-features data/processed/features/aemo_kaggle_compatible_features.parquet \
-  --out data/processed/latest_vic_predictions.json
-```
-
 ## Data Notes
 
 - Raw and processed datasets are intentionally excluded from Git.
-- The public repo contains code, docs, and tests only.
+- The public repo includes code, docs, tests and the synthetic quick-start fixture.
 - Current pipeline logic avoids using partial AEMO days for live predictions.
 - Next-day targets are only created when the next calendar day truly exists, to avoid gap-based label corruption.
 
@@ -105,6 +61,14 @@ python scripts/predict_latest_vic.py \
 - [AEMO to Kaggle Crosswalk](docs/AEMO_KAGGLE_SCHEMA_CROSSWALK.md)
 
 ## Tests
+
+Check the quick-start output with the standard library:
+
+```bash
+python3 -m unittest discover -s tests -p test_demo_missing_day.py
+```
+
+With the full study dependencies installed:
 
 ```bash
 python -m unittest discover -s tests
