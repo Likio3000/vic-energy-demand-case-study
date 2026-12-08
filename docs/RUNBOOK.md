@@ -6,6 +6,8 @@ Current scope: **Kaggle-only**. AEMO steps are retained for reference but parked
 
 For a quick check on synthetic data, use the [one-command demo](../README.md#quick-start). For the full benchmark, start at the repository root in a Python environment with pandas, NumPy, scikit-learn and a Parquet engine such as PyArrow. Supply the Kaggle daily CSV at `data/raw/kaggle/vic_electricity_daily.csv`.
 
+The Kaggle input has one observation per calendar day. Repeating a day would give it extra weight in rolling features. Both the CSV feature builder and the benchmark's Parquet reader reject a repeated day, even when the values agree. If this happens, reconcile the two source readings for the date reported before rerunning.
+
 The combined command-line builder expects both sources. For a Kaggle-only build, use its daily feature function directly:
 
 ```bash

@@ -38,6 +38,16 @@ def read_table(path: Path) -> pd.DataFrame:
     raise ValueError(f"Unsupported file extension for {path}")
 
 
+def check_unique_kaggle_days(dates: pd.Series) -> None:
+    days = dates.dt.normalize()
+    repeated = days[days.duplicated()]
+    if not repeated.empty:
+        raise ValueError(
+            f"Duplicate Kaggle daily date: {repeated.iloc[0].date()}. "
+            "Expected one observation per calendar day."
+        )
+
+
 def add_time_features(df: pd.DataFrame, date_col: str) -> pd.DataFrame:
     out = df.copy()
     out[date_col] = pd.to_datetime(out[date_col])
@@ -103,6 +113,7 @@ def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
     ]
     k = k[keep_cols].copy()
     k = add_time_features(k, "date")
+    check_unique_kaggle_days(k["date"])
     k = add_lag_and_rolling_features(k, ["demand", "RRP"], "date")
     return k
 
