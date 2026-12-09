@@ -48,6 +48,18 @@ def check_unique_kaggle_days(dates: pd.Series) -> None:
         )
 
 
+def check_negative_price_share(frame: pd.DataFrame) -> None:
+    share = frame["frac_at_neg_RRP"]
+    numeric = pd.to_numeric(share.astype("string"), errors="coerce")
+    invalid = share.notna() & ~numeric.between(0, 1).fillna(False)
+    if invalid.any():
+        row = frame.loc[invalid].iloc[0]
+        raise ValueError(
+            f"frac_at_neg_RRP on {row['date'].date()}: expected a fraction from 0 to 1, "
+            f"got {row['frac_at_neg_RRP']!r}"
+        )
+
+
 def add_time_features(df: pd.DataFrame, date_col: str) -> pd.DataFrame:
     out = df.copy()
     out[date_col] = pd.to_datetime(out[date_col])
@@ -114,6 +126,7 @@ def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
     k = k[keep_cols].copy()
     k = add_time_features(k, "date")
     check_unique_kaggle_days(k["date"])
+    check_negative_price_share(k)
     k = add_lag_and_rolling_features(k, ["demand", "RRP"], "date")
     return k
 

@@ -32,9 +32,9 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 if __package__:
-    from .build_features import check_unique_kaggle_days
+    from .build_features import check_negative_price_share, check_unique_kaggle_days
 else:
-    from build_features import check_unique_kaggle_days
+    from build_features import check_negative_price_share, check_unique_kaggle_days
 
 
 def parse_args() -> argparse.Namespace:
@@ -391,6 +391,7 @@ def main() -> None:
     frame = pd.read_parquet(args.kaggle_features).sort_values("date").copy()
     frame["date"] = pd.to_datetime(frame["date"])
     check_unique_kaggle_days(frame["date"])
+    check_negative_price_share(frame)
 
     frame["next_day_demand"] = next_day_series(frame, "demand", "date")
     frame["next_day_RRP"] = next_day_series(frame, "RRP", "date")
