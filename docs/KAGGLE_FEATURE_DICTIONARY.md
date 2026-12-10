@@ -66,8 +66,8 @@ These are created inside `/Users/alexbethune/Projects/Data_analyst/vic-energy-de
 |---|---|---|
 | `next_day_demand` | Next-day demand target | `demand(t+1)` |
 | `next_day_RRP` | Next-day price target | `RRP(t+1)` |
-| `next_day_high_price` | Next-day high-price event target | `1` if `next_day_RRP >= 100`, else `0` |
-| `prev_day_high_price` | Previous-day high-price baseline feature | `1` if `RRP(t-1) >= 100`, else `0` |
+| `next_day_high_price` | Next-day high-price event target | `1` if `next_day_RRP >= 100`, `0` below 100, missing if the next calendar day's price is unavailable. |
+| `current_day_high_price` | Today's price classification, used as the baseline prediction for tomorrow | `1` if today's RRP is at least 100 AUD/MWh, `0` below 100. Days with missing RRP are excluded from the high-price comparison. |
 
 ## Modeling Guardrail
 

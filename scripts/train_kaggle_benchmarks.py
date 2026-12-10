@@ -128,6 +128,13 @@ def next_day_series(df: pd.DataFrame, value_col: str, date_col: str = "date") ->
     return next_values.where(consecutive_mask)
 
 
+def high_price_flag(prices: pd.Series, threshold: float) -> pd.Series:
+    flags = pd.Series(pd.NA, index=prices.index, dtype="Int64")
+    observed = prices.notna()
+    flags.loc[observed] = prices.loc[observed].ge(threshold).astype("Int64")
+    return flags
+
+
 def next_day_binary_label(
     df: pd.DataFrame,
     value_col: str,
@@ -135,10 +142,7 @@ def next_day_binary_label(
     date_col: str = "date",
 ) -> pd.Series:
     next_values = next_day_series(df, value_col=value_col, date_col=date_col)
-    out = pd.Series(pd.NA, index=df.index, dtype="Int64")
-    mask = next_values.notna()
-    out.loc[mask] = (next_values.loc[mask] >= threshold).astype("Int64")
-    return out
+    return high_price_flag(next_values, threshold)
 
 
 def train_regression_task(
@@ -395,7 +399,7 @@ def main() -> None:
     frame["next_day_demand"] = next_day_series(frame, "demand", "date")
     frame["next_day_RRP"] = next_day_series(frame, "RRP", "date")
     frame["next_day_high_price"] = next_day_binary_label(frame, "RRP", 100.0, "date")
-    frame["current_day_high_price"] = (frame["RRP"] >= 100).astype("Int64")
+    frame["current_day_high_price"] = high_price_flag(frame["RRP"], 100.0)
     frame, dropped_for_lag_rows = drop_lag_warmup_rows(frame)
 
     demand_models = {

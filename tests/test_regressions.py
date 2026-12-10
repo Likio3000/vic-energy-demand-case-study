@@ -97,6 +97,17 @@ class RegressionFixTests(unittest.TestCase):
         self.assertEqual(result["baseline_model"], "baseline_current_high_price_day")
         self.assertAlmostEqual(result["baseline_f1"], 1.0)
 
+    def test_kaggle_high_price_flags_preserve_unknown_prices(self) -> None:
+        dates = pd.to_datetime(["2025-01-01", "2025-01-02", "2025-01-03", "2025-01-05"])
+        for dtype in ("float64", "Float64"):
+            with self.subTest(dtype=dtype):
+                prices = pd.Series([-5, np.nan, 100, 120], dtype=dtype, name="RRP")
+                frame = pd.DataFrame({"date": dates, "RRP": prices})
+                current = train_kaggle_benchmarks.high_price_flag(prices, 100)
+                following = train_kaggle_benchmarks.next_day_binary_label(frame, "RRP", 100)
+                self.assertEqual(current.tolist(), [0, pd.NA, 1, 1])
+                self.assertEqual(following.tolist(), [pd.NA, 1, pd.NA, pd.NA])
+
     def test_spike_baseline_uses_current_day_spike_rule(self) -> None:
         rows = 120
         target = np.tile([0, 1], rows // 2)
