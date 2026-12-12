@@ -1,4 +1,4 @@
-"""One observation per calendar day in the Kaggle feature and benchmark inputs."""
+"""Kaggle daily input schema and calendar-day checks."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,6 +23,29 @@ class KaggleDailyDateTests(unittest.TestCase):
             "min_temperature": 10, "max_temperature": 20, "solar_exposure": 12,
             "rainfall": 0, "school_day": "Y", "holiday": "N",
         })
+
+    def test_duplicate_required_headers_fail_before_feature_selection(self):
+        for name, other in (("demand", 9000), ("RRP", -10), ("date", "2024-01-01")):
+            with self.subTest(column=name):
+                data = self.daily.copy()
+                data.insert(0, name, other, allow_duplicates=True)
+                data.to_csv(self.source, index=False)
+                with self.assertRaisesRegex(ValueError, f"Duplicate Kaggle CSV column: {name}"):
+                    build_kaggle_daily(self.source)
+
+    def test_missing_required_header_names_the_column(self):
+        self.daily.rename(columns={"RRP": "price"}).to_csv(self.source, index=False)
+        with self.assertRaisesRegex(ValueError, "Missing Kaggle CSV column: RRP"):
+            build_kaggle_daily(self.source)
+
+    def test_extra_columns_and_reordered_headers_preserve_features(self):
+        self.daily.to_csv(self.source, index=False)
+        expected = build_kaggle_daily(self.source)
+        data = self.daily.iloc[:, ::-1].copy()
+        data["demand.1"] = 9000
+        data["note,source"] = "synthetic"
+        data.to_csv(self.source, index=False, encoding="utf-8-sig")
+        pd.testing.assert_frame_equal(build_kaggle_daily(self.source), expected)
 
     def test_unique_unsorted_days_keep_their_rolling_mean(self):
         self.daily.iloc[::-1].to_csv(self.source, index=False)

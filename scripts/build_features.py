@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import Counter
 from pathlib import Path
 
 import pandas as pd
@@ -92,9 +93,6 @@ def next_day_binary_label(
 
 
 def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
-    k = pd.read_csv(kaggle_csv, parse_dates=["date"]).sort_values("date")
-    k["school_day"] = (k["school_day"].astype(str).str.upper() == "Y").astype(int)
-    k["holiday"] = (k["holiday"].astype(str).str.upper() == "Y").astype(int)
     keep_cols = [
         "date",
         "demand",
@@ -111,6 +109,18 @@ def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
         "school_day",
         "holiday",
     ]
+    # Read the header as data before pandas renames repeated labels (e.g. demand.1).
+    header = pd.read_csv(kaggle_csv, header=None, nrows=1, dtype=str, na_filter=False)
+    counts = Counter(header.iloc[0])
+    for column in keep_cols:
+        if counts[column] == 0:
+            raise ValueError(f"Missing Kaggle CSV column: {column}")
+        if counts[column] > 1:
+            raise ValueError(f"Duplicate Kaggle CSV column: {column}")
+
+    k = pd.read_csv(kaggle_csv, parse_dates=["date"]).sort_values("date")
+    k["school_day"] = (k["school_day"].astype(str).str.upper() == "Y").astype(int)
+    k["holiday"] = (k["holiday"].astype(str).str.upper() == "Y").astype(int)
     k = k[keep_cols].copy()
     k = add_time_features(k, "date")
     check_unique_kaggle_days(k["date"])
