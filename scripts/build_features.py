@@ -38,6 +38,15 @@ def read_table(path: Path) -> pd.DataFrame:
     raise ValueError(f"Unsupported file extension for {path}")
 
 
+def check_kaggle_temperatures(frame: pd.DataFrame) -> None:
+    low = pd.to_numeric(frame["min_temperature"])
+    high = pd.to_numeric(frame["max_temperature"])
+    inverted = low.notna() & high.notna() & (low > high)
+    if inverted.any():
+        day = frame.loc[inverted, "date"].iloc[0].date()
+        raise ValueError(f"min_temperature exceeds max_temperature on {day}")
+
+
 def check_unique_kaggle_days(dates: pd.Series) -> None:
     days = dates.dt.normalize()
     repeated = days[days.duplicated()]
@@ -113,6 +122,7 @@ def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
     ]
     k = k[keep_cols].copy()
     k = add_time_features(k, "date")
+    check_kaggle_temperatures(k)
     check_unique_kaggle_days(k["date"])
     k = add_lag_and_rolling_features(k, ["demand", "RRP"], "date")
     return k

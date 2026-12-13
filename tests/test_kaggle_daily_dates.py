@@ -1,4 +1,4 @@
-"""One observation per calendar day in the Kaggle feature and benchmark inputs."""
+"""Daily Kaggle input checks for feature building and benchmark training."""
 import tempfile
 import unittest
 from pathlib import Path
@@ -23,6 +23,33 @@ class KaggleDailyDateTests(unittest.TestCase):
             "min_temperature": 10, "max_temperature": 20, "solar_exposure": 12,
             "rainfall": 0, "school_day": "Y", "holiday": "N",
         })
+
+    def test_csv_rejects_inverted_temperatures_and_names_the_day(self):
+        self.daily.loc[7, ["min_temperature", "max_temperature"]] = [31, 12]
+        self.daily.iloc[::-1].to_csv(self.source, index=False)
+        with self.assertRaisesRegex(ValueError, "min_temperature exceeds max_temperature on 2025-01-08"):
+            build_kaggle_daily(self.source)
+
+    def test_benchmark_rejects_inverted_temperatures_in_prebuilt_features(self):
+        self.daily.to_csv(self.source, index=False)
+        features = build_kaggle_daily(self.source)
+        features.loc[7, ["min_temperature", "max_temperature"]] = [-2, -5]
+        out = self.source.with_suffix(".json")
+        with patch.object(pd, "read_parquet", return_value=features), patch(
+            "sys.argv", ["benchmark", "--out", str(out)]
+        ):
+            with self.assertRaisesRegex(ValueError, "min_temperature exceeds max_temperature on 2025-01-08"):
+                train_kaggle_benchmarks.main()
+        self.assertFalse(out.exists())
+
+    def test_equal_negative_and_missing_temperatures_pass_through(self):
+        self.daily.loc[0, ["min_temperature", "max_temperature"]] = [-5, -2]
+        self.daily.loc[1, "min_temperature"] = 20
+        self.daily.loc[2, "max_temperature"] = float("nan")
+        self.daily.loc[3, "min_temperature"] = float("nan")
+        self.daily.to_csv(self.source, index=False)
+        cols = ["min_temperature", "max_temperature"]
+        pd.testing.assert_frame_equal(build_kaggle_daily(self.source)[cols], self.daily[cols])
 
     def test_unique_unsorted_days_keep_their_rolling_mean(self):
         self.daily.iloc[::-1].to_csv(self.source, index=False)

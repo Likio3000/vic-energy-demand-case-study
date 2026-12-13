@@ -20,7 +20,7 @@ Dataset:
 | `demand_neg_RRP` | Portion of daily demand transacted at negative prices | MWh | Captures exposure to negative pricing periods. |
 | `RRP_negative` | Average negative price weighted by demand | AUD/MWh | Values are `<= 0`. |
 | `frac_at_neg_RRP` | Fraction of the day with negative prices | proportion (0-1) | Example: `0.25` means 25% of intervals had negative price. |
-| `min_temperature` | Daily minimum temperature | Celsius | Kept in original naming. |
+| `min_temperature` | Daily minimum temperature | Celsius | When both readings are present, the minimum must be at most the maximum. The CSV builder and Parquet benchmark report the first offending date. |
 | `max_temperature` | Daily maximum temperature | Celsius | Kept in original naming. |
 | `solar_exposure` | Daily solar exposure | MJ/m^2 | 1 missing value in dataset. |
 | `rainfall` | Daily rainfall | mm | 3 missing values in dataset. |

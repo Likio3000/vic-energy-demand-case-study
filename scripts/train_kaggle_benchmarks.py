@@ -32,9 +32,9 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 if __package__:
-    from .build_features import check_unique_kaggle_days
+    from .build_features import check_kaggle_temperatures, check_unique_kaggle_days
 else:
-    from build_features import check_unique_kaggle_days
+    from build_features import check_kaggle_temperatures, check_unique_kaggle_days
 
 
 def parse_args() -> argparse.Namespace:
@@ -390,6 +390,7 @@ def main() -> None:
     args = parse_args()
     frame = pd.read_parquet(args.kaggle_features).sort_values("date").copy()
     frame["date"] = pd.to_datetime(frame["date"])
+    check_kaggle_temperatures(frame)
     check_unique_kaggle_days(frame["date"])
 
     frame["next_day_demand"] = next_day_series(frame, "demand", "date")
