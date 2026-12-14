@@ -91,6 +91,14 @@ def next_day_binary_label(
     return out
 
 
+def check_kaggle_rrp(frame: pd.DataFrame) -> None:
+    prices = pd.to_numeric(frame["RRP"])
+    infinite = prices.isin([float("inf"), float("-inf")])
+    if infinite.any():
+        day = frame.loc[infinite, "date"].iloc[0].date()
+        raise ValueError(f"RRP must be finite on {day}")
+
+
 def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
     k = pd.read_csv(kaggle_csv, parse_dates=["date"]).sort_values("date")
     k["school_day"] = (k["school_day"].astype(str).str.upper() == "Y").astype(int)
@@ -114,6 +122,7 @@ def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
     k = k[keep_cols].copy()
     k = add_time_features(k, "date")
     check_unique_kaggle_days(k["date"])
+    check_kaggle_rrp(k)
     k = add_lag_and_rolling_features(k, ["demand", "RRP"], "date")
     return k
 

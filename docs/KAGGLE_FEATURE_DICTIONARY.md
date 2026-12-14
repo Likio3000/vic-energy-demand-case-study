@@ -14,7 +14,7 @@ Dataset:
 |---|---|---|---|
 | `date` | Calendar date of the record | date | One row per day. |
 | `demand` | Total daily electricity demand | MWh | Kept in original naming. |
-| `RRP` | Regional reference price (daily value in this dataset) | AUD/MWh | Kept in original naming. |
+| `RRP` | Regional reference price (daily value in this dataset) | AUD/MWh | The CSV builder and Parquet benchmark reject infinite prices before computing lags or labels. Negative prices and zero are valid. Missing prices stay missing. |
 | `demand_pos_RRP` | Portion of daily demand transacted at positive prices | MWh | Useful for separating normal vs negative-price behavior. |
 | `RRP_positive` | Average positive price weighted by demand | AUD/MWh | Only positive-price intervals contribute. |
 | `demand_neg_RRP` | Portion of daily demand transacted at negative prices | MWh | Captures exposure to negative pricing periods. |
