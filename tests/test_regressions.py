@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from sklearn.dummy import DummyRegressor
 from sklearn.linear_model import LinearRegression
 
 
@@ -120,6 +121,40 @@ class RegressionFixTests(unittest.TestCase):
 
         self.assertEqual(result["baseline_model"], "baseline_current_spike_rule")
         self.assertAlmostEqual(result["baseline_f1"], 1.0)
+
+    def test_kaggle_regression_selects_without_test_labels(self) -> None:
+        def evaluate(test_target: float) -> dict:
+            frame = pd.DataFrame({
+                "date": pd.date_range("2025-01-01", periods=120),
+                "target": [100] * 72 + [120] * 24 + [test_target] * 24,
+                "lag": 100,
+            })
+            return train_kaggle_benchmarks.train_regression_task(
+                frame.iloc[::-1],  # Split by date even when the newest rows arrive first.
+                target_col="target",
+                baseline_col="lag",
+                feature_cols=["lag"],
+                model_dict={
+                    "constant": DummyRegressor(strategy="constant", constant=160),
+                    "mean": DummyRegressor(strategy="mean"),
+                },
+            )
+
+        # The constant predicts the first holdout perfectly, but loses on validation.
+        first = evaluate(160)
+        second = evaluate(105)
+        scores = first["validation_model_comparison"]
+        self.assertEqual(
+            [(row["model"], row["mae"]) for row in scores],
+            [("mean", 20), ("constant", 40)],
+        )
+        self.assertEqual(second["validation_model_comparison"], scores)
+        self.assertEqual(first["best_model"], "mean")
+        self.assertEqual(second["best_model"], "mean")
+
+        # Refitting on train + validation raises the mean from 100 to 105.
+        self.assertEqual(first["selected_model_test_metrics"]["mae"], 55)
+        self.assertEqual(second["selected_model_test_metrics"]["mae"], 0)
 
     def test_regression_tasks_report_validation_selection(self) -> None:
         rows = 120
