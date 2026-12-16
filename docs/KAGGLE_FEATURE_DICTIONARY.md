@@ -29,6 +29,10 @@ Dataset:
 
 ## Engineered Feature Columns (Model Table)
 
+The day offsets below assume consecutive dates. Lags count observed rows and rolling windows include the current row and up to six preceding rows. If 29 February 2024 is missing, the one-row lag on 1 March uses 28 February. The next-day target for 28 February stays missing.
+
+The [feature timing test](../tests/test_kaggle_feature_causality.py) changes demand and price on 9 January and checks that earlier features stay the same. Run it from the repository root with `python -m unittest discover -s tests -p test_kaggle_feature_causality.py`.
+
 | Column | Meaning | Formula / Encoding | Notes |
 |---|---|---|---|
 | `date` | Calendar date | parsed datetime | Index key for time-ordered modeling. |
