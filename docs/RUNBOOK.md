@@ -22,6 +22,26 @@ PYTHON
 python scripts/train_kaggle_benchmarks.py
 ```
 
+### How many days did the demand benchmark score?
+
+In `kaggle_model_metrics.json`, `dataset.rows` counts rows after lag filtering.
+`tasks.demand_next_day.rows_used` counts those with a target and all required inputs.
+Only `test_rows` contribute to the reported test MAE for both the model and the baseline.
+The split dates refer to the day the forecast is made.
+
+The [synthetic check](../tests/test_kaggle_evaluation_coverage.py) scores 26 forecasts
+over 29 test days from 21 April to 19 May 2025. The missing 10 May also removes
+the target for 9 May. Missing rainfall on 14 May rules out that day's forecast,
+but its demand reading still counts as the target for 13 May.
+
+Filtering happens before the split. With complete readings the same example would
+score 27 forecasts starting on 23 April. Check dates as well as counts before
+comparing errors across runs.
+
+```bash
+python -m unittest discover -s tests -p test_kaggle_evaluation_coverage.py
+```
+
 ## Paused AEMO and combined workflows
 
 The commands below document the earlier workflow for users who already have its inputs. The public demo has no dependency on AEMO data.
