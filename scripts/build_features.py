@@ -39,6 +39,8 @@ def read_table(path: Path) -> pd.DataFrame:
 
 
 def check_unique_kaggle_days(dates: pd.Series) -> None:
+    if dates.isna().any():
+        raise ValueError("Missing Kaggle daily date. Every observation needs a date.")
     days = dates.dt.normalize()
     repeated = days[days.duplicated()]
     if not repeated.empty:
@@ -112,8 +114,8 @@ def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
         "holiday",
     ]
     k = k[keep_cols].copy()
+    check_unique_kaggle_days(pd.to_datetime(k["date"]))
     k = add_time_features(k, "date")
-    check_unique_kaggle_days(k["date"])
     k = add_lag_and_rolling_features(k, ["demand", "RRP"], "date")
     return k
 

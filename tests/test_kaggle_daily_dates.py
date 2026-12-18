@@ -30,6 +30,29 @@ class KaggleDailyDateTests(unittest.TestCase):
         self.assertEqual(features["date"].tolist(), self.daily["date"].tolist())
         self.assertEqual(features.iloc[-1]["demand_roll_mean_7"], 500)
 
+    def test_csv_rejects_one_undated_observation(self):
+        self.daily.loc[3, "date"] = pd.NaT
+        self.daily.to_csv(self.source, index=False)
+        with self.assertRaisesRegex(ValueError, "Missing Kaggle daily date"):
+            build_kaggle_daily(self.source)
+
+    def test_csv_allows_a_day_with_no_observation(self):
+        observed = self.daily.drop(index=3)
+        observed.to_csv(self.source, index=False)
+        features = build_kaggle_daily(self.source)
+        self.assertEqual(features["date"].tolist(), observed["date"].tolist())
+
+    def test_benchmark_rejects_one_undated_observation_before_labeling(self):
+        features = self.daily.copy()
+        features.loc[3, "date"] = pd.NaT
+        with patch.object(pd, "read_parquet", return_value=features), patch("sys.argv", ["benchmark"]):
+            with patch.object(
+                train_kaggle_benchmarks, "next_day_series",
+                side_effect=AssertionError("Undated row reached target construction"),
+            ):
+                with self.assertRaisesRegex(ValueError, "Missing Kaggle daily date"):
+                    train_kaggle_benchmarks.main()
+
     def test_csv_rejects_replayed_and_conflicting_readings(self):
         for demand in (700, 7000):
             with self.subTest(demand=demand):
