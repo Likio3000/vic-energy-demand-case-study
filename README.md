@@ -10,6 +10,8 @@ From a fresh clone, run this command from the repository root with Python 3.9 or
 python3 scripts/demo_missing_day.py
 ```
 
+The [demo script](scripts/demo_missing_day.py) prints this table in your terminal. It writes no files.
+
 ```text
 Synthetic daily demand (MWh)
 date        observed  next day
@@ -19,7 +21,20 @@ date        observed  next day
 2025-01-05       105  unavailable (end of sample)
 ```
 
-The 2 January reading has no next-day target because 3 January is missing. The 4 January reading still has a valid target. The [Kaggle benchmark](scripts/train_kaggle_benchmarks.py) applies this calendar-day rule before model evaluation. The demo illustrates target construction and does not train a forecast.
+The next reading after 2 January is 95 MWh on 4 January. Using it as tomorrow's demand would skip the missing day. The demo marks the 2 January target as unavailable.
+
+### Optional check against the Kaggle benchmark
+
+The [regression test](tests/test_regressions.py#L35-L38) runs the same CSV through the [benchmark's `next_day_series` function](scripts/train_kaggle_benchmarks.py#L123-L128) without training a model or downloading data. Only the dashboard needs Streamlit and Altair.
+
+From the repository root, activate a virtual environment and run the commands below. Skip the first line if the three packages are already installed.
+
+```bash
+python3 -m pip install numpy pandas scikit-learn
+python3 -m unittest discover -s tests -p test_regressions.py -k test_demo_fixture_matches_kaggle_targets -v
+```
+
+Look for `Ran 1 test` and `OK`. The test checks that only two dates have next-day targets, **120 MWh for 1 January** and **105 MWh for 4 January**.
 
 ## Study scope
 
@@ -28,6 +43,7 @@ The current track uses daily Victoria electricity data from Kaggle to compare ne
 ## Tech Stack
 
 - Python 3.9
+- NumPy
 - pandas
 - scikit-learn
 - Streamlit
@@ -39,12 +55,9 @@ The current track uses daily Victoria electricity data from Kaggle to compare ne
 .
 ├── app.py
 ├── docs/
+├── examples/
 ├── scripts/
-├── tests/
-├── data/
-│   ├── raw/         # ignored from git
-│   └── processed/   # ignored from git
-└── notebooks/
+└── tests/
 ```
 
 ## Data Notes
