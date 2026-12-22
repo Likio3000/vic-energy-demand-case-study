@@ -366,7 +366,17 @@ def build_findings(report: dict[str, Any]) -> list[str]:
         )
 
     spike = report["tasks"]["high_price_next_day"]
-    if "error" not in spike:
+    if spike.get("test_positive_count") == 0:
+        findings.append(
+            f"None of the {spike['test_negative_count']} test days had high prices. "
+            "Recall is undefined and recorded as zero by convention."
+        )
+    elif spike.get("test_negative_count") == 0:
+        findings.append(
+            f"All {spike['test_positive_count']} test days had high prices. "
+            "The false-positive rate cannot be measured."
+        )
+    elif "error" not in spike:
         best = spike["selected_model_test_metrics"]
         findings.append(
             f"High-price alerting: validation selected {spike['best_model']}, which reached test F1 {best['f1']:.3f}, recall {best['recall']:.3f}, precision {best['precision']:.3f}."

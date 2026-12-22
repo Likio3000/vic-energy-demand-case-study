@@ -97,6 +97,34 @@ class RegressionFixTests(unittest.TestCase):
         self.assertEqual(result["baseline_model"], "baseline_current_high_price_day")
         self.assertAlmostEqual(result["baseline_f1"], 1.0)
 
+    def test_high_price_findings_check_class_support_in_test_only(self) -> None:
+        for positives, expected in (
+            (0, "Recall is undefined"),
+            (30, "false-positive rate cannot be measured"),
+            (1, "test F1"),
+        ):
+            with self.subTest(positives=positives):
+                labels = pd.Series([1] * positives + [0] * (30 - positives))
+                spike = {
+                    "best_model": "always_high",
+                    "positive_rate": 0.25,  # Both classes occur in the full dataset.
+                    "test_positive_count": positives,
+                    "test_negative_count": 30 - positives,
+                    "selected_model_test_metrics": train_kaggle_benchmarks.classification_metrics(
+                        labels, np.ones(30, dtype=int)
+                    ),
+                }
+                tasks = {
+                    "demand_next_day": {"error": "skipped"},
+                    "rrp_next_day": {"error": "skipped"},
+                    "high_price_next_day": spike,
+                }
+                summary = " ".join(train_kaggle_benchmarks.build_findings({"tasks": tasks}))
+                self.assertIn(expected, summary)
+                if positives in (0, 30):
+                    self.assertNotIn("test F1", summary)
+                    self.assertNotIn("25.0% positive days", summary)
+
     def test_spike_baseline_uses_current_day_spike_rule(self) -> None:
         rows = 120
         target = np.tile([0, 1], rows // 2)
