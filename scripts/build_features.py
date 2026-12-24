@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 from pathlib import Path
 
@@ -91,7 +92,26 @@ def next_day_binary_label(
     return out
 
 
+def check_kaggle_csv_width(path: Path) -> None:
+    # pandas can pad short rows or interpret an extra leading field as an index.
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        rows = csv.reader(source)
+        width = None
+        for row in rows:
+            if not row or (len(row) == 1 and row[0].isspace()):
+                continue
+            if width is None:
+                width = len(row)
+            elif len(row) != width:
+                raise ValueError(
+                    f"Kaggle CSV record ending on line {rows.line_num}: "
+                    f"expected {width} fields, got {len(row)}."
+                )
+
+
 def build_kaggle_daily(kaggle_csv: Path) -> pd.DataFrame:
+    if str(kaggle_csv).lower().endswith(".csv") and Path(kaggle_csv).is_file():
+        check_kaggle_csv_width(Path(kaggle_csv))
     k = pd.read_csv(kaggle_csv, parse_dates=["date"]).sort_values("date")
     k["school_day"] = (k["school_day"].astype(str).str.upper() == "Y").astype(int)
     k["holiday"] = (k["holiday"].astype(str).str.upper() == "Y").astype(int)

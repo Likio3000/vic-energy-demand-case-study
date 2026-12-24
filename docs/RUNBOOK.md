@@ -8,6 +8,12 @@ For a quick check on synthetic data, use the [one-command demo](../README.md#qui
 
 The Kaggle input has one observation per calendar day. Repeating a day would give it extra weight in rolling features. Both the CSV feature builder and the benchmark's Parquet reader reject a repeated day, even when the values agree. If this happens, reconcile the two source readings for the date reported before rerunning.
 
+For local `.csv` files, each record must have as many fields as the header.
+An unknown price in `demand,RRP,demand_pos_RRP` should read `700,,700`.
+Writing `700,700` would shift a demand value into the price column. The builder
+stops and reports the record's ending line and field counts. Check that record
+against the source before rerunning.
+
 The combined command-line builder expects both sources. For a Kaggle-only build, use its daily feature function directly:
 
 ```bash
