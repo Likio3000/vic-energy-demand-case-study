@@ -346,23 +346,32 @@ def train_high_price_task(df: pd.DataFrame) -> dict[str, Any]:
     }
 
 
+def describe_mae_comparison(task: dict[str, Any]) -> str:
+    gain = task.get("best_vs_baseline_mae_improvement_pct")
+    if task["best_mae"] == task.get("baseline_mae"):
+        return "matching the lag baseline"
+    if gain is None:
+        if task.get("baseline_mae") == 0:
+            return "while the lag baseline had zero error, so percentage change is undefined"
+        return "with no percentage comparison available"
+    magnitude = f"{abs(gain):.2f}%"
+    if magnitude == "0.00%":
+        magnitude = "less than 0.01%"
+    if gain < 0:
+        return f"{magnitude} higher than the lag baseline"
+    return f"improving {magnitude} vs lag baseline"
+
+
 def build_findings(report: dict[str, Any]) -> list[str]:
     findings: list[str] = []
 
-    demand = report["tasks"]["demand_next_day"]
-    if "error" not in demand:
-        gain = demand.get("best_vs_baseline_mae_improvement_pct")
-        gain_txt = f"{gain:.2f}%" if gain is not None else "N/A"
+    for key, label in (("demand_next_day", "Demand"), ("rrp_next_day", "Price")):
+        task = report["tasks"][key]
+        if "error" in task:
+            continue
         findings.append(
-            f"Demand forecast: validation selected {demand['best_model']}, which reached test MAE {demand['best_mae']:.2f}, improving {gain_txt} vs lag baseline."
-        )
-
-    price = report["tasks"]["rrp_next_day"]
-    if "error" not in price:
-        gain = price.get("best_vs_baseline_mae_improvement_pct")
-        gain_txt = f"{gain:.2f}%" if gain is not None else "N/A"
-        findings.append(
-            f"Price forecast: validation selected {price['best_model']}, which reached test MAE {price['best_mae']:.2f}, improving {gain_txt} vs lag baseline."
+            f"{label} forecast: validation selected {task['best_model']}, "
+            f"which reached test MAE {task['best_mae']:.2f}, {describe_mae_comparison(task)}."
         )
 
     spike = report["tasks"]["high_price_next_day"]
