@@ -22,6 +22,23 @@ PYTHON
 python scripts/train_kaggle_benchmarks.py
 ```
 
+### Check the saved results
+
+Open `data/processed/kaggle_model_metrics.json`. The [benchmark](../scripts/train_kaggle_benchmarks.py)
+can print `saved` even when a task failed. Check each entry under `tasks` for an
+`error` before comparing scores.
+
+- For `demand_next_day` and `rrp_next_day`, check `test_rows` and compare `best_mae` with `baseline_mae`. Lower is better.
+- For `high_price_next_day`, check `test_positive_count` and `test_negative_count` before interpreting `best_f1`.
+
+For example, with 158 consecutive synthetic days at 50 AUD/MWh, both regressions
+scored 30 test days each. All prices fell below the 100 AUD/MWh threshold, so
+`tasks.high_price_next_day.error` read `High-price target has only one class.`
+
+The [Streamlit dashboard](../app.py) reads `data/processed/data_volume_study_metrics.json`
+for **Aggregated Results**. That file belongs to the paused study. If Streamlit
+shows `Missing study metrics file`, you can still check the Kaggle report above.
+
 ## Paused AEMO and combined workflows
 
 The commands below document the earlier workflow for users who already have its inputs. The public demo has no dependency on AEMO data.
